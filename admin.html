@@ -3317,11 +3317,11 @@ function parsearRutaExcel(raw){
       r++;
       while(r<raw.length&&!esCab(raw[r])){
         if(esItem(raw[r])){
-          var nameRow=raw[r],order=parseInt(nameRow[0],10),k=r+1,parts={};
+          var nameRow=raw[r],order=parseInt(nameRow[0],10),k=r+1,cands={};
           while(k<raw.length&&!esItem(raw[k])&&!esCab(raw[k])){
             Object.keys(cols).forEach(function(c){
               var v=String(((raw[k]||[])[c]===undefined?'':(raw[k]||[])[c])).trim();
-              if(v)parts[c]=((parts[c]||'')+' '+v).trim();
+              if(v){cands[c]=cands[c]||[];cands[c].push(v);}
             });
             k++;
           }
@@ -3333,7 +3333,11 @@ function parsearRutaExcel(raw){
             var key=cols[c]+'|'+nn;
             if(vistos[key])return;
             vistos[key]=1;
-            puntos.push({ruta:cols[c],nombre:n,direccion:parts[c]||'',orden:order});
+            // dirección: la última línea que parezca dirección (con número); si no, la última línea
+            var lista=cands[c]||[],dir='';
+            for(var q=0;q<lista.length;q++){ if(/\d/.test(lista[q])) dir=lista[q]; }
+            if(!dir&&lista.length) dir=lista[lista.length-1];
+            puntos.push({ruta:cols[c],nombre:n,direccion:dir,orden:order});
           });
           r=k;
         } else r++;
