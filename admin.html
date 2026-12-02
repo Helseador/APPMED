@@ -1897,17 +1897,41 @@ function renderCorrerias(){
   return html;
 }
 
+// Abre un archivo guardado como dataURL (PDF/imagen). Evita el bloqueo de Chrome
+// a las URLs data: de varios MB convirtiéndolo en Blob.
+function abrirArchivoDataUrl(dataUrl,nombreDescarga){
+  if(!dataUrl){toast('Archivo no disponible','err');return;}
+  if(dataUrl.indexOf('data:')!==0){window.open(dataUrl,'_blank');return;}
+  fetch(dataUrl).then(function(r){return r.blob();}).then(function(blob){
+    var url=URL.createObjectURL(blob);
+    var w=window.open(url,'_blank');
+    if(!w){
+      var a=document.createElement('a');
+      a.href=url;a.download=nombreDescarga||'archivo.pdf';
+      document.body.appendChild(a);a.click();document.body.removeChild(a);
+    }
+    setTimeout(function(){URL.revokeObjectURL(url);},120000);
+  }).catch(function(e){toast('No se pudo abrir el archivo: '+e.message,'err');});
+}
+function descargarDataUrl(dataUrl,nombre){
+  if(!dataUrl){toast('Archivo no disponible','err');return;}
+  fetch(dataUrl).then(function(r){return r.blob();}).then(function(blob){
+    var url=URL.createObjectURL(blob);
+    var a=document.createElement('a');
+    a.href=url;a.download=nombre||'archivo';
+    document.body.appendChild(a);a.click();document.body.removeChild(a);
+    setTimeout(function(){URL.revokeObjectURL(url);},120000);
+  }).catch(function(e){toast('No se pudo descargar: '+e.message,'err');});
+}
 function abrirPdfCorreria(fbKey){
   var r=(D.correrias||[]).find(function(x){return x._fbKey===fbKey;});
   if(!r||!r.foto){toast('PDF no disponible','err');return;}
-  var win=window.open();
-  win.document.write('<iframe src="'+r.foto+'" style="width:100%;height:100%;border:none;" frameborder="0"></iframe>');
+  abrirArchivoDataUrl(r.foto,'Correria_'+(r.lugar||'')+'_'+(r.fecha||'')+'.pdf');
 }
 function descargarFotoCorreria(fbKey,fecha){
   var r=(D.correrias||[]).find(function(x){return x._fbKey===fbKey;});
   if(!r||!r.foto){toast('Foto no disponible','err');return;}
-  var a=document.createElement('a');a.href=r.foto;a.download='Correria_'+esc(r.lugar||'correria')+'_'+fecha+'.jpg';
-  document.body.appendChild(a);a.click();document.body.removeChild(a);
+  descargarDataUrl(r.foto,'Correria_'+(r.lugar||'correria')+'_'+fecha+(r.fotoTipo==='pdf'?'.pdf':'.jpg'));
 }
 function editarValorCorreria(fbKey,val){
   if(currentUser.role!=='super'){toast('Solo el superadmin puede editar','err');return;}
@@ -4564,17 +4588,13 @@ function editarFechaMarketing(fbKey,fechaActual){
 function descargarFotoMarketing(fbKey,fecha){
   var r=D.marketing.find(function(x){return x._fbKey===fbKey;});
   if(!r||!r.foto){toast('Foto no disponible','err');return;}
-  var a=document.createElement('a');
-  a.href=r.foto;
-  a.download='Factura_'+esc(r.lugar||'marketing')+'_'+fecha+'.jpg';
-  document.body.appendChild(a);a.click();document.body.removeChild(a);
+  descargarDataUrl(r.foto,'Factura_'+(r.lugar||'marketing')+'_'+fecha+(r.fotoTipo==='pdf'?'.pdf':'.jpg'));
 }
 
 function abrirPdfMarketing(fbKey){
   var r=D.marketing.find(function(x){return x._fbKey===fbKey;});
   if(!r||!r.foto){toast('PDF no disponible','err');return;}
-  var win=window.open();
-  win.document.write('<iframe src="'+r.foto+'" style="width:100%;height:100%;border:none;" frameborder="0"></iframe>');
+  abrirArchivoDataUrl(r.foto,'Factura_'+(r.lugar||'')+'_'+(r.fecha||'')+'.pdf');
 }
 
 function editarValorMarketing(fbKey,valorActual){
