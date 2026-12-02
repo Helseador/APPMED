@@ -764,19 +764,72 @@ function toArray(val){
 }
 function mapsLink(lat,lng,addr){if(lat&&lng)return'https://www.google.com/maps?q='+lat+','+lng;return'https://www.google.com/maps/search/'+encodeURIComponent(addr||'');}
 function showLoginStatus(msg,isErr){var el=document.getElementById('loginStatus');if(el){el.innerHTML=isErr?'<span style="color:#FCA5A5;">'+esc(msg)+'</span>':'<i class="spin fa-solid fa-circle-notch" style="font-size:10px;"></i> '+esc(msg);}}
+// ── COLA LOCAL A PRUEBA DE MALA SEÑAL (IndexedDB + respaldo localStorage) ──
+var _idb=null;
+function abrirIDB(){
+  return new Promise(function(res){
+    if(!window.indexedDB){res(null);return;}
+    try{
+      var req=indexedDB.open('appmed_cola',1);
+      req.onupgradeneeded=function(e){
+        var db=e.target.result;
+        if(!db.objectStoreNames.contains('cola'))db.createObjectStore('cola',{keyPath:'id'});
+      };
+      req.onsuccess=function(e){res(e.target.result);};
+      req.onerror=function(){res(null);};
+      req.onblocked=function(){res(null);};
+    }catch(e){res(null);}
+  });
+}
+function idbGuardar(v){
+  if(!_idb||!v||!v.id)return;
+  try{_idb.transaction('cola','readwrite').objectStore('cola').put(v);}catch(e){}
+}
+function idbBorrar(id){
+  if(!_idb||!id)return;
+  try{_idb.transaction('cola','readwrite').objectStore('cola').delete(id);}catch(e){}
+}
+function idbTodas(){
+  return new Promise(function(res){
+    if(!_idb)return res([]);
+    try{
+      var rq=_idb.transaction('cola','readonly').objectStore('cola').getAll();
+      rq.onsuccess=function(){res(rq.result||[]);};
+      rq.onerror=function(){res([]);};
+    }catch(e){res([]);}
+  });
+}
 function loadQueue(){
   try{var s=localStorage.getItem('appmed_queue');_pendingQueue=s?JSON.parse(s):[];}catch(e){_pendingQueue=[];}
+  abrirIDB().then(function(db){
+    _idb=db;
+    if(!db){updateQueueBar();return;}
+    idbTodas().then(function(rows){
+      if(rows&&rows.length){
+        var ids={};
+        rows.forEach(function(v){ids[v.id]=true;});
+        var locales=_pendingQueue.filter(function(v){return v&&v.id&&!ids[v.id];});
+        _pendingQueue=rows.concat(locales);
+      }else{
+        _pendingQueue.forEach(function(v){idbGuardar(v);});
+      }
+      updateQueueBar();
+      setTimeout(flushQueue,1200);
+    });
+  });
 }
 function saveQueue(){
   try{localStorage.setItem('appmed_queue',JSON.stringify(_pendingQueue));}catch(e){}
 }
 function addToQueue(visit){
   _pendingQueue.push(visit);
+  idbGuardar(visit);
   saveQueue();
   updateQueueBar();
 }
 function removeFromQueue(visitId){
   _pendingQueue=_pendingQueue.filter(function(v){return v.id!==visitId;});
+  idbBorrar(visitId);
   saveQueue();
   updateQueueBar();
 }
@@ -788,22 +841,42 @@ function updateQueueBar(){
     bar.classList.add('hidden');
   } else {
     bar.classList.remove('hidden');
-    msg.textContent=_pendingQueue.length===1?'1 visita pendiente de sincronizar':_pendingQueue.length+' visitas pendientes de sincronizar';
+    msg.textContent=(_pendingQueue.length===1?'1 visita pendiente de sincronizar':_pendingQueue.length+' visitas pendientes de sincronizar')+(_online?' · enviando...':' · sin conexión');
   }
 }
+var _flushing=false;
 function flushQueue(){
-  if(!_online||!window._db||!_pendingQueue.length)return;
-  var toFlush=_pendingQueue.slice();
-  toFlush.forEach(function(visit){
-    var ref=window._db.ref('medvisit/visits/'+visit.id);
-    ref.set(visit).then(function(){
-      removeFromQueue(visit.id);
-      if(D.visits.findIndex(function(v){return v.id===visit.id;})<0){
-        D.visits.push(visit);
-      }
-    }).catch(function(e){console.error('Queue flush error:',e);});
-  });
+  if(_flushing||!window._db||!_pendingQueue.length)return;
+  if(!_online)return;
+  _flushing=true;
+  var toFlush=_pendingQueue.slice(),i=0;
+  function siguiente(){
+    if(i>=toFlush.length){
+      _flushing=false;
+      setSyncState(_pendingQueue.length?'syncing':'synced');
+      updateQueueBar();
+      return;
+    }
+    var visit=toFlush[i++];
+    window._db.ref('medvisit/visits/'+(visit._fbKey||visit.id)).set(visit)
+      .then(function(){
+        removeFromQueue(visit.id);
+        if(D.visits.findIndex(function(v){return v.id===visit.id;})<0)D.visits.push(visit);
+        siguiente();
+      })
+      .catch(function(e){
+        console.warn('Cola: no se pudo enviar, reintento en 15s:',e&&e.message);
+        _flushing=false;
+        updateQueueBar();
+        setTimeout(flushQueue,15000);
+      });
+  }
+  siguiente();
 }
+// Reintentos periódicos y al recuperar foco/conexión
+setInterval(function(){if(_pendingQueue.length)flushQueue();},20000);
+window.addEventListener('online',function(){_online=true;flushQueue();});
+document.addEventListener('visibilitychange',function(){if(!document.hidden)flushQueue();});
 function setSyncState(state){
   var badge=document.getElementById('syncBadge');
   var label=document.getElementById('syncLabel');
@@ -835,21 +908,28 @@ function pushVisit(visit){
     });
 }
 function saveVisitUpdate(visit){
-  if(!window._db)return;
+  if(!window._db){addToQueue(visit);return;}
   var update={status:visit.status,completedAt:visit.completedAt||null,photo:visit.photo||null,jefe:visit.jefe||null,notes:visit.notes||null,inventario:visit.inventario||null,pointName:visit.pointName||null,address:visit.address||null};
   setSyncState('syncing');
+  var reintentar=function(e){
+    console.warn('Update pending:',e&&e.message);
+    addToQueue(visit);
+    setSyncState('syncing');
+    toast('Guardado en el celular, se enviará al recuperar señal','warn');
+  };
   if(visit._fbKey){
     window._db.ref('medvisit/visits/'+visit._fbKey).update(update)
       .then(function(){setSyncState(_pendingQueue.length?'syncing':'synced');})
-      .catch(function(e){console.warn('Update pending:',e.message);});
+      .catch(reintentar);
   } else {
     window._db.ref('medvisit/visits').orderByChild('id').equalTo(visit.id).once('value',function(snap){
+      if(!snap.numChildren()){reintentar({message:'sin registro'});return;}
       snap.forEach(function(child){
         child.ref.update(update)
           .then(function(){setSyncState(_pendingQueue.length?'syncing':'synced');})
-          .catch(function(e){console.warn('Update pending:',e.message);});
+          .catch(reintentar);
       });
-    });
+    },function(e){reintentar(e);});
   }
 }
 function finishFirebaseInit(db){
