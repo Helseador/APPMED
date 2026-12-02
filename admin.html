@@ -1937,7 +1937,13 @@ function editarValorCorreria(fbKey,val){
   if(currentUser.role!=='super'){toast('Solo el superadmin puede editar','err');return;}
   var nuevo=prompt('Nuevo valor ($):',val);if(nuevo===null)return;
   var v=parseFloat(nuevo);if(isNaN(v)||v<0){toast('Valor inválido','err');return;}
-  db.ref('medvisit/correrias/'+fbKey+'/valor').set(v).then(function(){toast('Valor actualizado');renderCurrentTab();}).catch(function(e){toast('Error: '+e.message,'err');});
+  var r=(D.correrias||[]).find(function(x){return x._fbKey===fbKey;});
+  db.ref('medvisit/correrias/'+fbKey+'/valor').set(v)
+    .then(function(){
+      if(r&&r.userId) db.ref('medvisit/resumen/'+r.userId+'/'+fbKey+'/valor').set(v);
+      toast('Valor actualizado');renderCurrentTab();
+    })
+    .catch(function(e){toast('Error: '+e.message,'err');});
 }
 function editarFechaCorreria(fbKey,fecha){
   if(currentUser.role!=='super'){toast('Solo el superadmin puede editar','err');return;}
@@ -4604,8 +4610,12 @@ function editarValorMarketing(fbKey,valorActual){
   if(nuevo===null) return;
   var val=parseFloat(nuevo);
   if(isNaN(val)||val<0){toast('Valor inválido','err');return;}
+  var r=D.marketing.find(function(x){return x._fbKey===fbKey;});
   db.ref('medvisit/marketing/'+fbKey+'/valor').set(val)
-    .then(function(){toast('Valor actualizado');renderCurrentTab();})
+    .then(function(){
+      if(r&&r.userId) db.ref('medvisit/resumen/'+r.userId+'/'+fbKey+'/valor').set(val);
+      toast('Valor actualizado');renderCurrentTab();
+    })
     .catch(function(e){toast('Error: '+e.message,'err');});
 }
 
