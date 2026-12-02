@@ -1314,15 +1314,16 @@ function renderRutas(){
 function irARuta(rn){_visitRoute=rn;switchTab('hoy',document.querySelectorAll('#visitorScreen .tab-btn')[0]);}
 var _mktCache=null;
 var _corrFact=null;
+var _totFact=null,_totCorr=null;
 var _mktMes=today().slice(0,7);
 function fmtPeso(n){return '$'+(Number(n)||0).toLocaleString();}
 var _mktMesModal=today().slice(0,7), _corrMesModal=today().slice(0,7);
 function totalMktMes(mes){
-  return (_mktCache||[]).filter(function(r){return (r.fecha||'').slice(0,7)===mes;})
+  return (_totFact||[]).filter(function(r){return (r.fecha||'').slice(0,7)===mes;})
     .reduce(function(s,r){return s+(Number(r.valor)||0);},0);
 }
 function totalCorrMes(mes){
-  return (_corrFact||[]).filter(function(c){return (c.fecha||'').slice(0,7)===mes;})
+  return (_totCorr||[]).filter(function(c){return (c.fecha||'').slice(0,7)===mes;})
     .reduce(function(s,c){return s+(Number(c.valor)||0);},0);
 }
 function pintarTotalesModal(){
@@ -1332,30 +1333,37 @@ function pintarTotalesModal(){
     _mktMesModal=_mktMesModal||mesHoy;
     i.value=_mktMesModal;
     i.max=mesHoy;
-    t.textContent=_mktCache?fmtPeso(totalMktMes(_mktMesModal)):'…';
+    t.textContent=_totFact?fmtPeso(totalMktMes(_mktMesModal)):'…';
   }
   var i2=document.getElementById('corr-mes'),t2=document.getElementById('corr-mes-total');
   if(i2&&t2){
     _corrMesModal=_corrMesModal||mesHoy;
     i2.value=_corrMesModal;
     i2.max=mesHoy;
-    t2.textContent=_corrFact?fmtPeso(totalCorrMes(_corrMesModal)):'…';
+    t2.textContent=_totCorr?fmtPeso(totalCorrMes(_corrMesModal)):'…';
   }
 }
 function cambiarMesMktModal(v){_mktMesModal=v||today().slice(0,7);pintarTotalesModal();}
 function cambiarMesCorrModal(v){_corrMesModal=v||today().slice(0,7);pintarTotalesModal();}
+// Totales del mes desde el nodo ligero medvisit/resumen (fecha + valor, sin archivos)
 function prefetchTotales(){
   if(!window._db||!currentUser)return;
-  window._db.ref('medvisit/marketing').orderByChild('userId').equalTo(currentUser.id).once('value',function(snap){
-    _mktCache=[];
-    snap.forEach(function(c){_mktCache.push(c.val());});
+  if(_totFact&&_totCorr){pintarTotalesModal();return;}
+  window._db.ref('medvisit/resumen/'+currentUser.id).once('value',function(snap){
+    var d=snap.val()||{};
+    var fact=[],corr=[];
+    Object.keys(d).forEach(function(k){
+      var v=d[k]||{};
+      var item={fecha:v.fecha||'',valor:Number(v.valor)||0};
+      if(v.tipo==='correria')corr.push(item);else fact.push(item);
+    });
+    _totFact=fact;_totCorr=corr;
     pintarTotalesModal();
-  },function(){});
-  window._db.ref('medvisit/correrias').orderByChild('userId').equalTo(currentUser.id).once('value',function(snap){
-    _corrFact=[];
-    snap.forEach(function(c){var v=c.val()||{};v.tipo='factura';_corrFact.push(v);});
-    pintarTotalesModal();
-  },function(){});
+  },function(){_totFact=_totFact||[];_totCorr=_totCorr||[];pintarTotalesModal();});
+}
+function guardarResumen(id,fecha,valor,tipo){
+  if(!window._db||!currentUser||!id)return;
+  try{window._db.ref('medvisit/resumen/'+currentUser.id+'/'+id).set({fecha:fecha||today(),valor:Number(valor)||0,tipo:tipo});}catch(e){}
 }
 function cambiarMesMkt(v){_mktMes=v||today().slice(0,7);pintarMktVisitador();}
 function renderMktVisitador(){
@@ -1956,6 +1964,8 @@ function guardarMarketing(){
     .then(function(){
       toast('Factura cargada');
       _mktCache=null;_mktMes=today().slice(0,7);
+      _totFact=null;
+      guardarResumen(reg.id,reg.fecha,reg.valor,'factura');
       prefetchTotales();
       closeModal('modalMarketing');
       if(btn){btn.disabled=false;btn.innerHTML='<i class="fa-solid fa-upload"></i> Cargar';}
@@ -2216,6 +2226,8 @@ function guardarCorreria(){
       toast('Correría cargada');closeModal('modalCorreria');
       _misReg.corr=null;
       _corrMes=today().slice(0,7);
+      _totCorr=null;
+      guardarResumen(reg.id,reg.fecha,reg.valor,'correria');
       prefetchTotales();
       if(btn){btn.disabled=false;btn.innerHTML='<i class="fa-solid fa-upload"></i> Cargar';}
     })
