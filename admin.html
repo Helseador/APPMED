@@ -288,6 +288,53 @@
     #tabContent{transition:opacity .45s ease, transform .45s ease;}
     #tabContent.tab-out{opacity:0;transform:translateY(8px);}
     #tabContent.tab-in{animation:tabIn .6s cubic-bezier(.22,.8,.28,1) both;}
+
+    /* ── MENÚ SUPERIOR EN COLUMNA A LA IZQUIERDA ── */
+    #adminScreen.active{
+      display:grid;
+      grid-template-columns:230px minmax(0,1fr);
+      grid-template-rows:auto minmax(0,1fr);
+      grid-template-areas:"header header" "tabs body";
+      min-height:100vh;
+    }
+    #adminScreen .app-header{grid-area:header;}
+    #adminScreen .tabs{
+      grid-area:tabs;
+      display:flex;flex-direction:column;align-items:stretch;gap:2px;
+      padding:14px 10px;background:var(--surface);
+      border-right:1px solid var(--border);border-bottom:none;
+      overflow-y:auto;overflow-x:hidden;
+      position:sticky;top:58px;height:calc(100vh - 58px);z-index:90;
+    }
+    #adminScreen .tab-btn{
+      width:100%;justify-content:flex-start;text-align:left;
+      border-bottom:none;border-radius:10px;padding:12px 14px;gap:10px;
+      position:relative;
+    }
+    #adminScreen .tab-btn:hover{background:rgba(79,124,255,.10);}
+    #adminScreen .tab-btn.active{background:rgba(79,124,255,.14);}
+    #adminScreen .tab-btn::after{
+      left:0;right:auto;top:9px;bottom:9px;width:3px;height:auto;
+      transform:scaleY(0);transform-origin:center;transition:transform .22s ease;
+    }
+    #adminScreen .tab-btn.active::after{transform:scaleY(1);}
+    #adminScreen .app-body{grid-area:body;max-width:none;margin:0;padding:20px;}
+
+    @media(max-width:900px){
+      #adminScreen.active{display:block;}
+      #adminScreen .tabs{
+        flex-direction:row;gap:2px;padding:0 16px;overflow-x:auto;overflow-y:hidden;
+        border-right:none;border-bottom:1px solid var(--border);
+        position:static;height:auto;
+      }
+      #adminScreen .tab-btn{
+        width:auto;border-radius:0;padding:14px 16px;
+        border-bottom:2px solid transparent;
+      }
+      #adminScreen .tab-btn.active{background:transparent;border-bottom-color:var(--primary);}
+      #adminScreen .tab-btn::after{display:none;}
+      #adminScreen .app-body{padding:16px;max-width:1200px;margin:0 auto;}
+    }
   </style>
 </head>
 <body>
