@@ -281,6 +281,34 @@
     @media(max-width:900px){.header-logos{display:none;}}
     .login-card{animation:tabIn .4s cubic-bezier(.22,.8,.28,1) both;}
 
+    /* ── VISITADORES ── */
+    .lab-group{margin-bottom:24px;}
+    .lab-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border);}
+    .lab-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;}
+    .lab-name{font-size:13px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;}
+    .lab-count{margin-left:auto;font-size:11px;font-weight:700;color:var(--muted);background:var(--bg);border:1px solid var(--border);border-radius:20px;padding:3px 10px;}
+    .gestores-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px;}
+    .gcard{position:relative;background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease;}
+    .gcard::before{content:'';position:absolute;left:0;right:0;top:0;height:3px;background:var(--lab);}
+    .gcard:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(0,0,0,.35);border-color:var(--lab);}
+    .gcard-top{display:flex;align-items:center;gap:10px;padding:14px 14px 12px;}
+    .gavatar{width:40px;height:40px;font-size:13px;flex-shrink:0;}
+    .gmeta{flex:1;min-width:0;}
+    .gname{font-weight:800;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .guser{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .gpill{flex-shrink:0;border-radius:20px;padding:4px 10px;font-size:11px;font-weight:800;white-space:nowrap;}
+    .gpill-ok{background:#ECFDF5;color:#059669;border:1px solid #A7F3D0;}
+    .gpill-warn{background:#FFFBEB;color:#B45309;border:1px solid #FDE68A;}
+    .gpill-low{background:#FEF2F2;color:#B91C1C;border:1px solid #FECACA;}
+    .gpill-off{background:var(--bg);color:var(--muted);border:1px solid var(--border);}
+    .gstats{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--border);}
+    .gstat{padding:10px 6px;text-align:center;border-right:1px solid var(--border);}
+    .gstat:last-child{border-right:none;}
+    .gstat b{display:block;font-size:22px;font-weight:900;line-height:1.1;}
+    .gstat span{display:block;font-size:9.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-top:3px;}
+    .gstat .n-ok{color:#059669;}
+    .gstat .n-warn{color:#D97706;}
+
     @media(prefers-reduced-motion:reduce){
       *,*::before,*::after{animation:none !important;transition:none !important;}
     }
@@ -1478,13 +1506,13 @@ function renderVisitadores(){
     var labObj=LABS.find(function(l){return l.id===labId;})||{name:labId||'-',color:'#64748B'};
     var miembros=visitors.filter(function(v){return v.labId===labId;});
 
-    html+='<div style="margin-bottom:24px;">'
-      +'<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;padding-bottom:8px;border-bottom:2px solid '+labObj.color+'22;">'
-      +'<div style="width:10px;height:10px;border-radius:50%;background:'+labObj.color+';"></div>'
-      +'<div style="font-size:13px;font-weight:800;color:'+labObj.color+';">'+esc(labObj.name).toUpperCase()+'</div>'
-      +'<div style="font-size:11px;color:var(--muted);margin-left:4px;">'+miembros.length+' gestor'+(miembros.length!==1?'es':'')+'</div>'
+    html+='<div class="lab-group">'
+      +'<div class="lab-head">'
+      +'<span class="lab-dot" style="background:'+labObj.color+';box-shadow:0 0 0 4px '+labObj.color+'22;"></span>'
+      +'<span class="lab-name" style="color:'+labObj.color+';">'+esc(labObj.name)+'</span>'
+      +'<span class="lab-count">'+miembros.length+' gestor'+(miembros.length!==1?'es':'')+'</span>'
       +'</div>'
-      +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;">';
+      +'<div class="gestores-grid">';
 
     miembros.forEach(function(v){
       var visitas=D.visits.filter(function(x){return (x.visitorId||x.userId)===v.id;});
@@ -1501,32 +1529,24 @@ function renderVisitadores(){
       var pctColor=pct===null?'var(--muted)':pct>=100?'#16A34A':pct>=70?'#D97706':'#DC2626';
       var pctBg=pct===null?'var(--bg)':pct>=100?'#F0FDF4':pct>=70?'#FEF3C7':'#FEF2F2';
       var pctTxt=pct===null?(tieneAusenciaHoy?'Ausente':'No hábil'):pct+'%';
+      var pillCls=pct===null?'gpill-off':pct>=100?'gpill-ok':pct>=70?'gpill-warn':'gpill-low';
 
-      html+='<div style="background:var(--surface);border:1.5px solid var(--border);border-top:3px solid '+labObj.color+';border-radius:12px;overflow:hidden;">'
+      html+='<div class="gcard" style="--lab:'+labObj.color+';">'
         // Header gestor
-        +'<div style="padding:12px 14px;display:flex;align-items:center;gap:10px;">'
-        +'<div class="avatar" style="background:'+color+';width:38px;height:38px;font-size:13px;flex-shrink:0;">'+initials(v.name)+'</div>'
-        +'<div style="flex:1;min-width:0;">'
-        +'<div style="font-weight:800;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+esc(v.name)+'</div>'
-        +'<div style="font-size:11px;color:var(--muted);">@'+esc(v.username)+'</div>'
+        +'<div class="gcard-top">'
+        +'<div class="avatar gavatar" style="background:'+color+';">'+initials(v.name)+'</div>'
+        +'<div class="gmeta">'
+        +'<div class="gname" title="'+esc(v.name||'')+'">'+esc(v.name)+'</div>'
+        +'<div class="guser">@'+esc(v.username)+'</div>'
         +'</div>'
         // Badge cumplimiento
-        +'<div style="background:'+pctBg+';color:'+pctColor+';border-radius:8px;padding:4px 10px;font-size:13px;font-weight:900;flex-shrink:0;">'+pctTxt+'</div>'
+        +'<span class="gpill '+pillCls+'">'+pctTxt+'</span>'
         +'</div>'
         // Stats
-        +'<div style="display:grid;grid-template-columns:1fr 1fr 1fr;border-top:1px solid var(--border);">'
-        +'<div style="padding:10px;text-align:center;border-right:1px solid var(--border);">'
-        +'<div style="font-size:22px;font-weight:900;color:var(--primary);">'+completadasHoy+'</div>'
-        +'<div style="font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;">Completadas</div>'
-        +'</div>'
-        +'<div style="padding:10px;text-align:center;border-right:1px solid var(--border);">'
-        +'<div style="font-size:22px;font-weight:900;color:'+(enCurso>0?'#D97706':'var(--muted)')+';">'+enCurso+'</div>'
-        +'<div style="font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;">En curso</div>'
-        +'</div>'
-        +'<div style="padding:10px;text-align:center;">'
-        +'<div style="font-size:22px;font-weight:900;color:var(--fg);">'+visitas.length+'</div>'
-        +'<div style="font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;">Historial</div>'
-        +'</div>'
+        +'<div class="gstats">'
+        +'<div class="gstat"><b'+(completadasHoy>0?' class="n-ok"':'')+'>'+completadasHoy+'</b><span>Completadas</span></div>'
+        +'<div class="gstat"><b'+(enCurso>0?' class="n-warn"':'')+'>'+enCurso+'</b><span>En curso</span></div>'
+        +'<div class="gstat"><b>'+visitas.length+'</b><span>Historial</span></div>'
         +'</div>'
         +'</div>';
     });
