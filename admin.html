@@ -686,7 +686,19 @@ function fmtHoraBogota(isoStr){
 }
 function getLabName(labId){var l=LABS.find(function(x){return x.id===labId;});return l?l.name:labId||'-';}
 function getUserName(uid){var u=D.users.find(function(x){return x.id===uid;});return u?u.name:uid||'-';}
-function openFoto(src){document.getElementById('fotoOverlayImg').src=src;document.getElementById('fotoOverlay').classList.add('open');}
+function openFoto(src){
+  var img=document.getElementById('fotoOverlayImg');
+  var ov=document.getElementById('fotoOverlay');
+  var mostrar=function(s){img.src=s;ov.classList.add('open');};
+  if(typeof src==='string'&&src.indexOf('data:')===0){mostrar(src);return;}
+  var v=(D.visits||[]).find(function(x){return x.id===src||x._fbKey===src;});
+  var key=(v&&(v._fbKey||v.id))||src;
+  db.ref('medvisit/fotos/'+key+'/photo').once('value',function(snap){
+    var data=snap.val();
+    if(!data){toast('Sin foto disponible','warn');return;}
+    mostrar(data);
+  },function(){toast('No se pudo cargar la foto','err');});
+}
 
 // ── FIREBASE ──────────────────────────────────────────────────
 function initFirebase(){
@@ -763,7 +775,7 @@ function cargarVisitasAdmin(){
   _visitasRef=db.ref('medvisit/visits').orderByChild('date').startAt(desde);
   _visitasRef.on('value',function(snap){
     var arr=toArray(snap.val()).map(function(v){
-      if(v.date&&v.date<fFStr){delete v.photo;delete v.firma;}
+      if(v.date&&v.date<fFStr){} // la foto ya no viene incrustada en la visita
       return v;
     });
     D.visits=arr;
@@ -929,16 +941,28 @@ function eliminarVisita(vid, fbKey){
   showConfirm('Eliminar visita','¿Seguro que quieres eliminar esta visita? Esta acción no se puede deshacer.','fa-trash','danger',function(){
     // Eliminar de D.visits en memoria
     var idx=D.visits.findIndex(function(v){return v.id===vid;});
+    var vv=idx>=0?D.visits[idx]:null;
     if(idx>=0) D.visits.splice(idx,1);
     // Eliminar de Firebase
     if(fbKey){
-      db.ref('medvisit/visits/'+fbKey).remove()
+      var borrar={};
+      borrar['medvisit/visits/'+fbKey]=null;
+      borrar['medvisit/fotos/'+fbKey]=null;
+      if(vv&&vv.visitorId) borrar['medvisit/visitas_livianas/'+vv.visitorId+'/'+fbKey]=null;
+      db.ref().update(borrar)
         .then(function(){toast('Visita eliminada');renderCurrentTab();})
         .catch(function(e){toast('Error al eliminar: '+e.message,'err');});
     } else {
       // Buscar por id si no tenemos fbKey
       db.ref('medvisit/visits').orderByChild('id').equalTo(vid).once('value',function(snap){
-        snap.forEach(function(child){child.ref.remove();});
+        snap.forEach(function(child){
+          var borrar={};
+          borrar['medvisit/visits/'+child.key]=null;
+          borrar['medvisit/fotos/'+child.key]=null;
+          var c=child.val()||{};
+          if(c.visitorId) borrar['medvisit/visitas_livianas/'+c.visitorId+'/'+child.key]=null;
+          db.ref().update(borrar);
+        });
         toast('Visita eliminada');
         renderCurrentTab();
       });
@@ -1279,7 +1303,7 @@ function renderVisitasGenerales(){
       var _pt=v.pointId?D.points.find(function(p){return p.id===v.pointId;}):null;
       var punto=v.pointName||(_pt?_pt.name:'')||v.placeName||'-';
       var estado=v.status==='completed'?'<span class="badge badge-ok">Completada</span>':v.status==='in-progress'?'<span class="badge badge-warn">En curso</span>':'<span class="badge badge-info">Pendiente</span>';
-      var foto=v.photo?'<button class="btn btn-sm btn-outline" onclick="openFoto(\''+v.photo+'\')"><i class="fa-solid fa-image"></i></button>':'-';
+      var foto=v.photo?'<button class="btn btn-sm btn-outline" onclick="openFoto(\''+(v._fbKey||v.id)+'\')"><i class="fa-solid fa-image"></i></button>':'-';
       var ubicacion=(v.lat&&v.lng)?'<a href="https://www.google.com/maps?q='+v.lat+','+v.lng+'" target="_blank" class="btn btn-sm btn-outline"><i class="fa-solid fa-location-dot"></i></a>':'-';
       var notasCol=v.notes
         ?'<div style="max-width:200px;font-size:12px;line-height:1.4;white-space:pre-wrap;word-break:break-word;">'+esc(v.notes)+'</div>'
@@ -1395,7 +1419,7 @@ function renderVisitasCorrerias(){
         var visName=getUserName(v.visitorId||v.userId);
         var labName=getLabName(v.labId);
         var ubicacion=(v.lat&&v.lng)?'<a href="https://www.google.com/maps?q='+v.lat+','+v.lng+'" target="_blank" class="btn btn-sm btn-outline"><i class="fa-solid fa-location-dot"></i></a>':'-';
-        var foto=v.photo?'<button class="btn btn-sm btn-outline" onclick="openFoto(\''+v.photo+'\')"><i class="fa-solid fa-image"></i></button>':'-';
+        var foto=v.photo?'<button class="btn btn-sm btn-outline" onclick="openFoto(\''+(v._fbKey||v.id)+'\')"><i class="fa-solid fa-image"></i></button>':'-';
         var notasCol=v.notes?'<div style="max-width:160px;font-size:12px;line-height:1.4;white-space:pre-wrap;word-break:break-word;">'+esc(v.notes)+'</div>':'-';
         var delBtnC=isSuperCorr?'<td><button class="btn btn-sm" style="background:var(--danger);color:#fff;" onclick="eliminarVisita(\''+esc(v.id)+'\',\''+esc(v._fbKey||'')+'\')"><i class="fa-solid fa-trash"></i></button></td>':'';
         var tel=v.phone?'<a href="tel:'+esc(v.phone)+'" style="color:var(--primary);font-weight:600;text-decoration:none;">'+esc(v.phone)+'</a>':'-';
@@ -1426,7 +1450,7 @@ function renderVisitasCorrerias(){
       var visName=getUserName(v.visitorId||v.userId);
       var labName=getLabName(v.labId);
       var ubicacion=(v.lat&&v.lng)?'<a href="https://www.google.com/maps?q='+v.lat+','+v.lng+'" target="_blank" class="btn btn-sm btn-outline"><i class="fa-solid fa-location-dot"></i></a>':'-';
-      var foto=v.photo?'<button class="btn btn-sm btn-outline" onclick="openFoto(\''+v.photo+'\')"><i class="fa-solid fa-image"></i></button>':'-';
+      var foto=v.photo?'<button class="btn btn-sm btn-outline" onclick="openFoto(\''+(v._fbKey||v.id)+'\')"><i class="fa-solid fa-image"></i></button>':'-';
       var notasCol=v.notes?'<div style="max-width:160px;font-size:12px;line-height:1.4;white-space:pre-wrap;word-break:break-word;">'+esc(v.notes)+'</div>':'-';
       var delBtnC=isSuperCorr?'<td><button class="btn btn-sm" style="background:var(--danger);color:#fff;" onclick="eliminarVisita(\''+esc(v.id)+'\',\''+esc(v._fbKey||'')+'\')"><i class="fa-solid fa-trash"></i></button></td>':'';
       return '<tr>'
@@ -1496,7 +1520,7 @@ function renderVisitasProfesionales(){
     +filtradas.map(function(v){
       var visName=getUserName(v.visitorId||v.userId);
       var firma=v.firma?'<span class="badge badge-ok"><i class="fa-solid fa-pen-nib"></i> Sí</span>':'<span class="badge badge-err">No</span>';
-      var foto=v.photo?'<button class="btn btn-sm btn-outline" onclick="openFoto(\''+v.photo+'\')"><i class="fa-solid fa-image"></i></button>':'-';
+      var foto=v.photo?'<button class="btn btn-sm btn-outline" onclick="openFoto(\''+(v._fbKey||v.id)+'\')"><i class="fa-solid fa-image"></i></button>':'-';
       var notasProf=v.notes?'<div style="max-width:180px;font-size:12px;line-height:1.4;white-space:pre-wrap;word-break:break-word;">'+esc(v.notes)+'</div>':'-';
       var delBtnP=isSuperProf?'<td><button class="btn btn-sm" style="background:var(--danger);color:#fff;" onclick="eliminarVisita(\''+esc(v.id)+'\',\''+esc(v._fbKey||'')+'\')"><i class="fa-solid fa-trash"></i></button></td>':'';
       return '<tr>'
