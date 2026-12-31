@@ -858,7 +858,7 @@ function flushQueue(){
       return;
     }
     var visit=toFlush[i++];
-    window._db.ref('medvisit/visits/'+(visit._fbKey||visit.id)).set(visit)
+    guardarVisita(visit)
       .then(function(){
         removeFromQueue(visit.id);
         if(D.visits.findIndex(function(v){return v.id===visit.id;})<0)D.visits.push(visit);
@@ -886,6 +886,26 @@ function setSyncState(state){
   else if(state==='syncing') label.textContent='Sync...';
   else label.textContent='Local';
 }
+function esDataUrl(x){return typeof x==='string'&&x.indexOf('data:')===0;}
+function visitaLiviana(v){
+  return {id:v.id,pointId:v.pointId||null,visitorId:v.visitorId||'',labId:v.labId||'',date:v.date||'',status:v.status||'',type:v.type||'general',arrivedAt:v.arrivedAt||null,completedAt:v.completedAt||null,pointName:v.pointName||''};
+}
+function guardarVisita(visit){
+  var db=window._db;
+  var key=visit._fbKey||visit.id;
+  var mediaPhoto=esDataUrl(visit.photo)?visit.photo:null;
+  var mediaFirma=esDataUrl(visit.firma)?visit.firma:null;
+  var registro={};
+  Object.keys(visit).forEach(function(k){registro[k]=visit[k];});
+  registro.photo=mediaPhoto?true:(visit.photo===true?true:null);
+  registro.firma=mediaFirma?true:(visit.firma===true?true:null);
+  var datos={};
+  if(mediaPhoto) datos['medvisit/fotos/'+key+'/photo']=mediaPhoto;
+  if(mediaFirma) datos['medvisit/fotos/'+key+'/firma']=mediaFirma;
+  datos['medvisit/visits/'+key]=registro;
+  if(visit.visitorId) datos['medvisit/visitas_livianas/'+visit.visitorId+'/'+key]=visitaLiviana(visit);
+  return db.ref().update(datos);
+}
 function pushVisit(visit){
   D.visits.push(visit);
   addToQueue(visit);
@@ -894,9 +914,8 @@ function pushVisit(visit){
     toast('Visita guardada localmente','warn');
     return;
   }
-  var ref=window._db.ref('medvisit/visits/'+visit.id);
-  visit._fbKey=ref.key;
-  ref.set(visit)
+  visit._fbKey=visit.id;
+  guardarVisita(visit)
     .then(function(){
       removeFromQueue(visit.id);
       setSyncState(_pendingQueue.length?'syncing':'synced');
@@ -909,7 +928,10 @@ function pushVisit(visit){
 }
 function saveVisitUpdate(visit){
   if(!window._db){addToQueue(visit);return;}
-  var update={status:visit.status,completedAt:visit.completedAt||null,photo:visit.photo||null,jefe:visit.jefe||null,notes:visit.notes||null,inventario:visit.inventario||null,pointName:visit.pointName||null,address:visit.address||null};
+  var mediaPhoto=esDataUrl(visit.photo)?visit.photo:null;
+  var mediaFirma=esDataUrl(visit.firma)?visit.firma:null;
+  var update={status:visit.status,completedAt:visit.completedAt||null,photo:mediaPhoto?true:(visit.photo===true?true:null),firma:mediaFirma?true:(visit.firma===true?true:null),jefe:visit.jefe||null,notes:visit.notes||null,inventario:visit.inventario||null,pointName:visit.pointName||null,address:visit.address||null};
+  var liviano={status:update.status,completedAt:update.completedAt,pointName:update.pointName,address:update.address,jefe:update.jefe,photo:update.photo};
   setSyncState('syncing');
   var reintentar=function(e){
     console.warn('Update pending:',e&&e.message);
@@ -917,17 +939,23 @@ function saveVisitUpdate(visit){
     setSyncState('syncing');
     toast('Guardado en el celular, se enviará al recuperar señal','warn');
   };
+  var enviar=function(key){
+    var datos={};
+    if(mediaPhoto) datos['medvisit/fotos/'+key+'/photo']=mediaPhoto;
+    if(mediaFirma) datos['medvisit/fotos/'+key+'/firma']=mediaFirma;
+    // campos hoja: si se manda un objeto en una ruta, Firebase REEMPLAZA el nodo completo
+    Object.keys(update).forEach(function(k){datos['medvisit/visits/'+key+'/'+k]=update[k];});
+    if(visit.visitorId) Object.keys(liviano).forEach(function(k){datos['medvisit/visitas_livianas/'+visit.visitorId+'/'+key+'/'+k]=liviano[k];});
+    return window._db.ref().update(datos);
+  };
+  var ok=function(){setSyncState(_pendingQueue.length?'syncing':'synced');};
   if(visit._fbKey){
-    window._db.ref('medvisit/visits/'+visit._fbKey).update(update)
-      .then(function(){setSyncState(_pendingQueue.length?'syncing':'synced');})
-      .catch(reintentar);
+    enviar(visit._fbKey).then(ok).catch(reintentar);
   } else {
     window._db.ref('medvisit/visits').orderByChild('id').equalTo(visit.id).once('value',function(snap){
       if(!snap.numChildren()){reintentar({message:'sin registro'});return;}
       snap.forEach(function(child){
-        child.ref.update(update)
-          .then(function(){setSyncState(_pendingQueue.length?'syncing':'synced');})
-          .catch(reintentar);
+        enviar(child.key).then(ok).catch(reintentar);
       });
     },function(e){reintentar(e);});
   }
@@ -964,7 +992,10 @@ function setupVisitorListeners(){
   var qHoy=db.ref('medvisit/visits').orderByChild('visitorId').equalTo(currentUser.id).limitToLast(40);
   qHoy.once('value',function(snap){
     try{
-      toArray(snap.val()).filter(function(v){return v.date===today();}).forEach(function(v){
+      snap.forEach(function(child){
+        var v=child.val();
+        if(!v||!v.id||v.date!==today())return;
+        v._fbKey=child.key;
         if(D.visits.findIndex(function(o){return o.id===v.id;})<0) D.visits.push(v);
       });
       scheduleRender();
@@ -974,6 +1005,7 @@ function setupVisitorListeners(){
   qHoy.on('child_changed',function(snap){
     try{
       var v=snap.val();if(!v||!v.id||v.date!==today())return;
+      v._fbKey=snap.key;
       var i=D.visits.findIndex(function(o){return o.id===v.id;});
       if(i>=0){D.visits[i]=v;scheduleRender();}
     }catch(e){}
@@ -982,18 +1014,32 @@ function setupVisitorListeners(){
     if(!_init)return;
     try{
       var v=snap.val();if(!v||!v.id||v.date!==today())return;
+      v._fbKey=snap.key;
       if(D.visits.findIndex(function(o){return o.id===v.id;})<0){D.visits.push(v);scheduleRender();}
     }catch(e){}
   });
-  // Historico LIGERO (sin foto/firma) - solo para contadores de Perfil y % de Rutas
-  // Tope de 150 para no descargar cientos de registros con fotos en cada apertura
-  var qHist=db.ref('medvisit/visits').orderByChild('visitorId').equalTo(currentUser.id).limitToLast(150);
-  qHist.once('value',function(snap){
+  // Historico LIGERO: se lee del nodo resumen (sin foto/firma), no de las visitas
+  var cargarHistorialViejo=function(){
+    var qHist=db.ref('medvisit/visits').orderByChild('visitorId').equalTo(currentUser.id).limitToLast(150);
+    qHist.once('value',function(snap){
+      try{
+        toArray(snap.val()).forEach(function(v){
+          if(v.date===today())return;
+          var liviano={id:v.id,pointId:v.pointId,visitorId:v.visitorId,labId:v.labId,date:v.date,status:v.status,type:v.type,arrivedAt:v.arrivedAt,completedAt:v.completedAt};
+          if(D.visits.findIndex(function(o){return o.id===v.id;})<0) D.visits.push(liviano);
+        });
+        scheduleRender();
+      }catch(e){}
+    });
+  };
+  db.ref('medvisit/visitas_livianas/'+currentUser.id).once('value',function(snap){
     try{
-      toArray(snap.val()).forEach(function(v){
-        if(v.date===today())return; // hoy ya viene completo por el otro listener
-        var liviano={id:v.id,pointId:v.pointId,visitorId:v.visitorId,labId:v.labId,date:v.date,status:v.status,type:v.type,arrivedAt:v.arrivedAt,completedAt:v.completedAt};
-        if(D.visits.findIndex(function(o){return o.id===v.id;})<0) D.visits.push(liviano);
+      var obj=snap.val()||{};
+      if(!Object.keys(obj).length){cargarHistorialViejo();return;}
+      Object.keys(obj).forEach(function(k){
+        var v=obj[k];
+        if(!v||!v.id||v.date===today())return;
+        if(D.visits.findIndex(function(o){return o.id===v.id;})<0) D.visits.push(v);
       });
       scheduleRender();
     }catch(e){}
@@ -1225,7 +1271,7 @@ function renderHoy(){
     } else if(st==='in-progress'){
       action='<button class="btn btn-success btn-sm" style="width:100%;margin-top:9px;" onclick="openCloseVisit(\''+vHoy.id+'\',\''+p.id+'\')"><i class="fa-solid fa-camera"></i> Cerrar visita</button>';
     } else {
-      action=vHoy&&vHoy.photo?'<img src="'+vHoy.photo+'" style="width:48px;height:48px;border-radius:8px;object-fit:cover;border:1px solid var(--border);cursor:pointer;margin-top:8px;" onclick="verFoto(\''+vHoy.id+'\')">':'<div style="font-size:11px;color:var(--success);margin-top:6px;"><i class="fa-solid fa-circle-check"></i> Completada</div>';
+      action=vHoy&&vHoy.photo?(esDataUrl(vHoy.photo)?'<img src="'+vHoy.photo+'" style="width:48px;height:48px;border-radius:8px;object-fit:cover;border:1px solid var(--border);cursor:pointer;margin-top:8px;" onclick="verFoto(\''+vHoy.id+'\')">':'<button class="btn btn-sm" style="margin-top:8px;background:var(--info-light);color:var(--primary);" onclick="verFoto(\''+vHoy.id+'\')"><i class="fa-solid fa-image"></i> Ver foto</button>'):'<div style="font-size:11px;color:var(--success);margin-top:6px;"><i class="fa-solid fa-circle-check"></i> Completada</div>';
     }
     return '<div class="punto-card">'
       +'<div class="punto-header">'
@@ -1693,8 +1739,14 @@ function completeVisit(){
 }
 function verFoto(vid){
   var v=visitById(vid);if(!v||!v.photo)return;
-  document.getElementById('modalPhotoImg').src=v.photo;
-  openModal('modalPhoto');
+  var mostrar=function(src){document.getElementById('modalPhotoImg').src=src;openModal('modalPhoto');};
+  if(esDataUrl(v.photo)){mostrar(v.photo);return;}
+  var key=v._fbKey||v.id;
+  window._db.ref('medvisit/fotos/'+key+'/photo').once('value',function(snap){
+    var data=snap.val();
+    if(!data){toast('Foto no disponible','warn');return;}
+    mostrar(data);
+  },function(){toast('No se pudo cargar la foto','err');});
 }
 function buildMapsUrl(pts){
   var v=pts.filter(function(p){return p.lat&&p.lng;});
